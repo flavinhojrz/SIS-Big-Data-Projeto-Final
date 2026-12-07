@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
+import csv
+import math
 import sys
 import unicodedata
+from datetime import date
 
 ANO_INI = 2000
 ANO_FIM = 2026
@@ -8,132 +11,130 @@ ANO_FIM = 2026
 
 def normaliza(txt):
     nfkd = unicodedata.normalize("NFKD", txt)
-    return "".join(c for c in nfkd if not unicodedata.combining(c)).upper().strip()
+    return " ".join("".join(c for c in nfkd if not unicodedata.combining(c)).upper().split())
 
 
 def parse_temp(txt):
-    s = txt.strip()
-    if not s:
-        return None
     try:
-        v = float(s.replace(",", "."))
+        valor = float(txt.strip().replace(",", "."))
     except ValueError:
         return None
-    if v <= -999.0:  # -9999 = dado ausente nos arquivos antigos
+    return valor if math.isfinite(valor) and valor > -999.0 else None
+
+
+def ano_mes(txt):
+    texto = txt.strip().replace("/", "-")
+    try:
+        dia = date.fromisoformat(texto)
+    except ValueError:
         return None
-    return v
+    if ANO_INI <= dia.year <= ANO_FIM:
+        return dia.year, dia.month
+    return None
 
 
 class EstacaoAno:
     def __init__(self):
-        self.cod = ""
-        self.nome = ""
-        self.uf = ""
-        self.lat = ""
-        self.lon = ""
+        self.cod = self.nome = self.uf = self.lat = self.lon = ""
         self.ano = 0
-        self.col_data = None
-        self.col_max = None
-        self.col_min = None
-        self.meses = {}  # 'AAAA-MM' -> [tmin, tmax]
-
-    def pronto(self):
-        return self.col_max is not None and self.col_min is not None
+        self.colunas = None
+        self.meses = {}  # (ano, mês) -> [mínima, máxima]
 
     def ler_meta(self, chave, valor):
-        valor = valor.strip().replace("|", " ").replace("\t", " ")
+        valor = valor.strip().replace("|", " ").replace(";", " ").replace("\t", " ")
         if chave.startswith("CODIGO"):
             self.cod = valor
-        elif chave.startswith("ESTA"):
+        elif chave == "ESTACAO":
             self.nome = valor
-        elif chave == "UF:":
+        elif chave == "UF":
             self.uf = valor
-        elif chave.startswith("LATITUDE"):
+        elif chave == "LATITUDE":
             self.lat = valor.replace(",", ".")
-        elif chave.startswith("LONGITUDE"):
+        elif chave == "LONGITUDE":
             self.lon = valor.replace(",", ".")
 
     def ler_colunas(self, campos):
-        for i, c in enumerate(campos):
-            n = normaliza(c)
-            if self.col_data is None and n.startswith("DATA"):
-                self.col_data = i
-            elif "TEMPERATURA" in n and "MAXIMA NA HORA ANT" in n:
-                self.col_max = i
-            elif "TEMPERATURA" in n and "MINIMA NA HORA ANT" in n:
-                self.col_min = i
+        indices = {}
+        for i, campo in enumerate(campos):
+            nome = normaliza(campo)
+            if nome == "DATA" or nome.startswith("DATA "):
+                indices["data"] = i
+            elif "TEMPERATURA" in nome and "ORVALHO" not in nome:
+                if "MAXIMA NA HORA ANT" in nome:
+                    indices["max"] = i
+                elif "MINIMA NA HORA ANT" in nome:
+                    indices["min"] = i
+        faltantes = {"data", "min", "max"} - indices.keys()
+        if faltantes:
+            raise ValueError(f"{self.cod}: colunas ausentes no CSV: {', '.join(sorted(faltantes))}")
+        self.colunas = indices["data"], indices["min"], indices["max"]
 
     def ler_linha(self, campos):
-        if len(campos) <= self.col_min or len(campos) <= self.col_max:
+        col_data, col_min, col_max = self.colunas
+        if col_data >= len(campos):
             return
-        data = campos[self.col_data].strip().replace("/", "-")
-        if len(data) < 7:
+        periodo = ano_mes(campos[col_data])
+        if periodo is None:
             return
-        ym = data[:7]
-        try:
-            ano = int(ym[:4])
-            mes = int(ym[5:7])
-        except ValueError:
+        self.ano = max(self.ano, periodo[0])
+        tmin = parse_temp(campos[col_min]) if col_min < len(campos) else None
+        tmax = parse_temp(campos[col_max]) if col_max < len(campos) else None
+        if tmin is None and tmax is None:
             return
-        if not (ANO_INI <= ano <= ANO_FIM and 1 <= mes <= 12):
+        if tmin is not None and tmax is not None and tmin > tmax:
             return
-
-        self.ano = ano
-        tmax = parse_temp(campos[self.col_max])
-        tmin = parse_temp(campos[self.col_min])
-        if tmin is None or tmax is None or tmin > tmax:
-            return
-
-        m = self.meses.get(ym)
-        if m is None:
-            self.meses[ym] = [tmin, tmax]
-        else:
-            if tmin < m[0]:
-                m[0] = tmin
-            if tmax > m[1]:
-                m[1] = tmax
+        par = self.meses.setdefault(periodo, [None, None])
+        if tmin is not None and (par[0] is None or tmin < par[0]):
+            par[0] = tmin
+        if tmax is not None and (par[1] is None or tmax > par[1]):
+            par[1] = tmax
 
     def emitir(self, out):
-        if not self.cod or not self.pronto():
-            return
+        if self.colunas is None or not self.cod:
+            raise ValueError("Cabeçalho INMET incompleto: faltou o código WMO ou a linha das colunas")
         out.write(f"{self.cod}\tH|{self.ano}|{self.nome}|{self.uf}|{self.lat}|{self.lon}\n")
-        for ym in sorted(self.meses):
-            tmin, tmax = self.meses[ym]
-            out.write(f"{self.cod}\tM|{ym}|{tmin:.2f}|{tmax:.2f}\n")
+        for (ano, mes), par in sorted(self.meses.items()):
+            tmin, tmax = ("" if v is None else str(v) for v in par)
+            out.write(f"{self.cod}\tM|{ano}-{mes:02d}|{tmin}|{tmax}\n")
 
 
-def main():
-    out = sys.stdout
+def ler_estacoes(entrada):
     atual = None
-
-    for raw in sys.stdin.buffer:
-        linha = raw.decode("utf-8", errors="replace").lstrip("\ufeff").rstrip("\r\n")
-        if not linha:
+    for raw in entrada:
+        try:
+            linha = raw.decode("utf-8")
+        except UnicodeDecodeError:
+            linha = raw.decode("latin-1")
+        linha = linha.lstrip("\ufeff").rstrip("\r\n")
+        if not linha.strip():
             continue
-        campos = linha.split(";")
-        chave = normaliza(campos[0])
-
-        if chave.startswith("REGI") and chave.endswith(":"):
+        campos = next(csv.reader([linha], delimiter=";")) if '"' in linha else linha.split(";")
+        if campos[0].strip().upper().startswith("REGI"):
             if atual is not None:
-                atual.emitir(out)
+                yield atual
             atual = EstacaoAno()
-            continue
-
-        if atual is None:
-            continue
-
-        if not atual.pronto():
-            if chave.endswith(":") and len(campos) > 1:
-                atual.ler_meta(chave, campos[1])
-            elif chave.startswith("DATA"):
-                atual.ler_colunas(campos)
-            continue
-
-        atual.ler_linha(campos)
-
+        elif atual is None:
+            raise ValueError("CSV sem o cabeçalho inicial REGIAO (verifique também o split de entrada)")
+        elif atual.colunas is not None:
+            atual.ler_linha(campos)
+        elif campos[0].strip().endswith(":"):
+            if len(campos) > 1:
+                atual.ler_meta(normaliza(campos[0]).rstrip(":").strip(), campos[1])
+        else:
+            atual.ler_colunas(campos)
     if atual is not None:
-        atual.emitir(out)
+        yield atual
+
+
+def mapear(entrada, saida):
+    for estacao in ler_estacoes(entrada):
+        estacao.emitir(saida)
 
 
 if __name__ == "__main__":
-    main()
+    if sys.argv[1:]:
+        for caminho in sys.argv[1:]:
+            with open(caminho, "rb") as entrada:
+                mapear(entrada, sys.stdout)
+    else:
+        mapear(sys.stdin.buffer, sys.stdout)

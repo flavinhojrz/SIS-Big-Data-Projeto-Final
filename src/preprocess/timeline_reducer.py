@@ -5,70 +5,89 @@ ANOS = range(2000, 2027)
 MESES = range(1, 13)
 
 
-def fechar_estacao(cod, regs, meta, out):
+def combinar(por_mes, periodo, minima, maxima):
+    par = por_mes.setdefault(periodo, [None, None])
+    if minima:
+        valor = float(minima)
+        if par[0] is None or valor < par[0]:
+            par[0] = valor
+    if maxima:
+        valor = float(maxima)
+        if par[1] is None or valor > par[1]:
+            par[1] = valor
+
+
+def media(valores):
+    return sum(valores) / len(valores) if valores else None
+
+
+def preencher_mes(pares):
+    pares = [(None, None) if lo is not None and hi is not None and lo > hi else (lo, hi)
+             for lo, hi in pares]
+    minima = media([lo for lo, _ in pares if lo is not None])
+    maxima = media([hi for _, hi in pares if hi is not None])
+    if minima is None or maxima is None:
+        return None
+
+    completos = [(lo, hi) for lo, hi in pares if lo is not None and hi is not None]
+    preenchidos = []
+    for lo, hi in pares:
+        par = (minima if lo is None else lo, maxima if hi is None else hi)
+        if par[0] > par[1]:
+            if completos:
+                par = (media([a for a, _ in completos]), media([b for _, b in completos]))
+            elif minima <= maxima:
+                par = (minima, maxima)
+            else:
+                return None
+        preenchidos.append(par)
+    return preenchidos
+
+
+def fechar_estacao(cod, por_mes, meta, out):
     if cod is None:
         return
-
-    por_mes = {}
-    for ym, tmin, tmax in regs:
-        r = por_mes.get(ym)
-        if r is None:
-            por_mes[ym] = [tmin, tmax]
-        else:
-            if tmin < r[0]:
-                r[0] = tmin
-            if tmax > r[1]:
-                r[1] = tmax
-
-    medias = {}
-    for m in MESES:
-        vals = [por_mes[f"{a}-{m:02d}"] for a in ANOS if f"{a}-{m:02d}" in por_mes]
-        if not vals:  # descarta estacao se faltar algum mes em todos os anos
+    calendario = []
+    for mes in MESES:
+        serie = [por_mes.get(f"{ano}-{mes:02d}", (None, None)) for ano in ANOS]
+        preenchida = preencher_mes(serie)
+        if preenchida is None:
             return
-        medias[m] = (
-            sum(v[0] for v in vals) / len(vals),
-            sum(v[1] for v in vals) / len(vals),
-        )
+        calendario.append(preenchida)
 
+    if meta is None or not meta[0]:
+        raise ValueError(f"{cod}: estação sem cabeçalho completo (nome, UF, latitude e longitude)")
+    _, _, nome, uf, lat, lon = meta
     vetor = []
-    for a in ANOS:
-        for m in MESES:
-            tmin, tmax = por_mes.get(f"{a}-{m:02d}", medias[m])
-            vetor.append(f"{tmin:.2f}")
-            vetor.append(f"{tmax:.2f}")
-
-    nome, uf, lat, lon = meta if meta else ("", "", "", "")
+    for indice_ano in range(len(ANOS)):
+        for serie_mensal in calendario:
+            minima, maxima = serie_mensal[indice_ano]
+            vetor.extend((f"{minima:.2f}", f"{maxima:.2f}"))
     out.write(f"{cod};{nome};{uf};{lat};{lon}\t{','.join(vetor)}\n")
 
 
-def main():
-    out = sys.stdout
-    atual = None
-    regs = []
-    meta = None
-    ano_meta = -1
-
-    for linha in sys.stdin:
-        linha = linha.rstrip("\r\n")
-        if "\t" not in linha:
-            continue
-        cod, valor = linha.split("\t", 1)
-
+def reduzir(entrada, saida):
+    atual = meta = None
+    por_mes = {}
+    for linha in entrada:
+        cod, valor = linha.rstrip("\r\n").split("\t", 1)
         if cod != atual:
-            fechar_estacao(atual, regs, meta, out)
-            atual, regs, meta, ano_meta = cod, [], None, -1
+            fechar_estacao(atual, por_mes, meta, saida)
+            atual, por_mes, meta = cod, {}, None
 
-        p = valor.split("|")
-        if p[0] == "M" and len(p) == 4:
-            regs.append((p[1], float(p[2]), float(p[3])))
-        elif p[0] == "H" and len(p) == 6:
-            ano = int(p[1])
-            if ano >= ano_meta:
-                ano_meta = ano
-                meta = (p[2], p[3], p[4], p[5])
-
-    fechar_estacao(atual, regs, meta, out)
+        tipo, *campos = valor.split("|")
+        if tipo == "M":
+            combinar(por_mes, *campos)
+        elif tipo == "H":
+            ano, nome, uf, lat, lon = campos
+            # Preferir o cabeçalho completo mais recente, com desempate estável.
+            candidato = (all((nome, uf, lat, lon)), int(ano), nome, uf, lat, lon)
+            if meta is None or candidato > meta:
+                meta = candidato
+        else:
+            raise ValueError(f"{cod}: tipo de registro desconhecido: {tipo}")
+    fechar_estacao(atual, por_mes, meta, saida)
 
 
 if __name__ == "__main__":
-    main()
+    reduzir(sys.stdin, sys.stdout)

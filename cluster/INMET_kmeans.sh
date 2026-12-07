@@ -12,15 +12,14 @@
 
 module load singularity
 
-srun rm -rf /scratch/local/$USER
-
 set -Eeuo pipefail
 JOB_ROOT=$PWD
 IMAGE="${IMAGE:-$JOB_ROOT/hadoop.sif}"
 SHARED_BASE="${SHARED_BASE:-$JOB_ROOT/runs}"
 RUN_DIR="$SHARED_BASE/$SLURM_JOB_ID"
 
-export JOB_ROOT IMAGE RUN_DIR
+LOCAL_ROOT="/scratch/local/${USER:?}/inmet-hadoop-${SLURM_JOB_ID:?}"
+export JOB_ROOT IMAGE RUN_DIR LOCAL_ROOT
 mkdir -p "$RUN_DIR" "$RUN_DIR/logs" "$RUN_DIR/pids" "$RUN_DIR/namenode" "$RUN_DIR/hadoop-tmp"
 mapfile -t HOSTS < <(scontrol show hostnames "$SLURM_JOB_NODELIST")
 MASTER="${HOSTS[0]}"; export MASTER
@@ -40,7 +39,9 @@ cleanup() {
  echo "Cleaning up SLURM job $SLURM_JOB_ID (status $status)"
  for pid in "${pids[@]}"; do kill "$pid" 2>/dev/null || true; done
  wait 2>/dev/null || true
- # On clusters where srun steps outlive their parent, scancel terminates all steps.
+ # Apagar somente os dados locais deste job, depois que os daemons pararem.
+ srun --nodes="${#HOSTS[@]}" --ntasks="${#HOSTS[@]}" --ntasks-per-node=1 \
+   rm -rf -- "$LOCAL_ROOT" || echo "Limpeza local pendente: $LOCAL_ROOT" >&2
  exit "$status"
 }
 trap cleanup EXIT INT TERM

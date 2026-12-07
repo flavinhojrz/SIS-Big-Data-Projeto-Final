@@ -74,8 +74,12 @@ CLIENT="$JOB_ROOT/bin/client.sh"
 
 echo "----------------------------------------------------"
 
+# O mapper precisa das oito linhas de metadados no início de cada CSV.
+# TextInputFormat deve entregar cada arquivo inteiro, inclusive em subpastas por ano.
 "$CLIENT" /opt/hadoop/bin/hadoop jar /opt/hadoop/share/hadoop/tools/lib/hadoop-streaming-3.4.1.jar \
   -D mapreduce.job.name=INMET_preprocess \
+  -D mapreduce.input.fileinputformat.input.dir.recursive=true \
+  -D mapreduce.input.fileinputformat.split.minsize=9223372036854775807 \
   -files "../src/preprocess/timeline_mapper.py","../src/preprocess/timeline_reducer.py" \
   -input "/input/INMET" \
   -output "/preprocess" \

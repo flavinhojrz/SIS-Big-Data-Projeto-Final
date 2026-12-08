@@ -35,7 +35,7 @@ class Preprocessamento(unittest.TestCase):
     def test_mapper_agrega_por_mes_e_preserva_extremos_isolados(self):
         antigo = (AMOSTRA / "T001-2000.csv").read_text(encoding="utf-8")
         registros = rodar(sys.executable, MAPPER, entrada=antigo.encode("latin-1")).stdout.decode()
-        self.assertIn("H|2000|ESTAÇÃO ANTIGA|RN|-5.75|-35.20", registros)
+        self.assertIn("H|2000|ESTAÃ‡ÃƒO ANTIGA|RN|-5.75|-35.20", registros)
         meses = [s.split("|") for s in registros.splitlines() if "\tM|" in s]
         self.assertEqual(len(meses), 12)
         self.assertEqual(meses[0][1:], ["2000-01", "12.0", "32.5"])
@@ -47,7 +47,7 @@ class Preprocessamento(unittest.TestCase):
         estacoes = ler_saida(saida)
         self.assertEqual(list(estacoes), ["T001", "T003"])
         meta, vetor = estacoes["T001"]
-        self.assertEqual(meta, ["SÃO JOSÉ", "RN", "-5.75", "-35.20"])
+        self.assertEqual(meta, ["SÃƒO JOSÃ‰", "RN", "-5.75", "-35.20"])
         self.assertEqual(len(vetor), 648)
         pares = iter(vetor)
         for ano in range(2000, 2027):
@@ -81,7 +81,7 @@ class Preprocessamento(unittest.TestCase):
             saida = Path(pasta) / "resultado local.txt"
             rodar("bash", EXECUTAR, dados, saida)
             self.assertEqual(saida.read_bytes(), reduzir(mapeado))
-            self.assertIn("2 estações", rodar(sys.executable, VALIDAR, saida).stdout.decode())
+            self.assertIn("2 estaÃ§Ãµes", rodar(sys.executable, VALIDAR, saida).stdout.decode())
 
     def test_falta_de_uma_variavel_no_historico_descarta_estacao(self):
         linhas = ["X\tH|2000|TESTE|RN|-5|-35"]

@@ -18,8 +18,8 @@ if [[ ! -s "$TEMP/entradas" ]]; then
     exit 1
 fi
 
-# Cada processo escreve sua própria saída. Registros de mappers paralelos
-# não podem se misturar antes da ordenação por código da estação.
+# Cada processo escreve sua prÃ³pria saÃ­da. Registros de mappers paralelos
+# nÃ£o podem se misturar antes da ordenaÃ§Ã£o por cÃ³digo da estaÃ§Ã£o.
 xargs -0 -r -n 200 -P "$(nproc)" bash -c '
     set -eu
     parte=$(mktemp -- "$1/mapper.XXXXXXXX")
@@ -31,4 +31,4 @@ xargs -0 -r -n 200 -P "$(nproc)" bash -c '
 sort -t $'\t' -k1,1 -- "$TEMP"/mapper.* |
     python3 "$REDUCER" > "$TEMP/preprocess.txt"
 mv -fT -- "$TEMP/preprocess.txt" "$SAIDA"
-echo "Concluído: $(wc -l < "$SAIDA") estações salvas em $SAIDA"
+echo "ConcluÃ­do: $(wc -l < "$SAIDA") estaÃ§Ãµes salvas em $SAIDA"

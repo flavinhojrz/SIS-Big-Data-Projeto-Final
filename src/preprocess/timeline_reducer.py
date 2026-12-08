@@ -56,7 +56,7 @@ def fechar_estacao(cod, por_mes, meta, out):
         calendario.append(preenchida)
 
     if meta is None or not meta[0]:
-        raise ValueError(f"{cod}: estação sem cabeçalho completo (nome, UF, latitude e longitude)")
+        raise ValueError(f"{cod}: estaÃ§Ã£o sem cabeÃ§alho completo (nome, UF, latitude e longitude)")
     _, _, nome, uf, lat, lon = meta
     vetor = []
     for indice_ano in range(len(ANOS)):
@@ -80,7 +80,7 @@ def reduzir(entrada, saida):
             combinar(por_mes, *campos)
         elif tipo == "H":
             ano, nome, uf, lat, lon = campos
-            # Preferir o cabeçalho completo mais recente, com desempate estável.
+            # Preferir o cabeÃ§alho completo mais recente, com desempate estÃ¡vel.
             candidato = (all((nome, uf, lat, lon)), int(ano), nome, uf, lat, lon)
             if meta is None or candidato > meta:
                 meta = candidato

@@ -38,7 +38,7 @@ class EstacaoAno:
         self.cod = self.nome = self.uf = self.lat = self.lon = ""
         self.ano = 0
         self.colunas = None
-        self.meses = {}  # (ano, mês) -> [mínima, máxima]
+        self.meses = {}  # (ano, mÃªs) -> [mÃ­nima, mÃ¡xima]
 
     def ler_meta(self, chave, valor):
         valor = valor.strip().replace("|", " ").replace(";", " ").replace("\t", " ")
@@ -91,7 +91,7 @@ class EstacaoAno:
 
     def emitir(self, out):
         if self.colunas is None or not self.cod:
-            raise ValueError("Cabeçalho INMET incompleto: faltou o código WMO ou a linha das colunas")
+            raise ValueError("CabeÃ§alho INMET incompleto: faltou o cÃ³digo WMO ou a linha das colunas")
         out.write(f"{self.cod}\tH|{self.ano}|{self.nome}|{self.uf}|{self.lat}|{self.lon}\n")
         for (ano, mes), par in sorted(self.meses.items()):
             tmin, tmax = ("" if v is None else str(v) for v in par)
@@ -114,7 +114,7 @@ def ler_estacoes(entrada):
                 yield atual
             atual = EstacaoAno()
         elif atual is None:
-            raise ValueError("CSV sem o cabeçalho inicial REGIAO (verifique também o split de entrada)")
+            raise ValueError("CSV sem o cabeÃ§alho inicial REGIAO (verifique tambÃ©m o split de entrada)")
         elif atual.colunas is not None:
             atual.ler_linha(campos)
         elif campos[0].strip().endswith(":"):
